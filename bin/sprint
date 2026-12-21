@@ -78,7 +78,7 @@ planning_ceremony() {
     echo "📌 Currently Selected    : ${committed} pts"
     echo ""
     echo "Available Ready Backlog Items:"
-    task -sprint -routine status:pending rc.report.next.columns:id,project,description,points,urgency rc.report.next.labels:ID,Project,Description,Pts,Urg next 2>/dev/null || true
+    task -sprint -routine status:pending rc.report.next.columns:id,project,tags,description,points,urgency rc.report.next.labels:ID,Project,Tags,Description,Pts,Urg next 2>/dev/null || true
     echo "-----------------------------------------------"
     echo "Action shortcuts:"
     echo "  1) Add task to sprint : sprint add <ID>"
@@ -122,7 +122,7 @@ daily_ceremony() {
 
     # 3. 🎯 Top Priorities for Today (Sprint Tasks)
     echo -e "\n--- 🎯 Top Priorities for Today ---"
-    task +sprint -routine -scrum status:pending -BLOCKED limit:5 rc.report.daily_tasks.columns:id,project,points,urgency,description rc.report.daily_tasks.labels:ID,Project,Pts,Urg,Description daily_tasks 2>/dev/null || true
+    task +sprint -routine -scrum status:pending -BLOCKED limit:1 rc.report.daily_tasks.sort=due+ rc.report.daily_tasks.columns:id,project,points,urgency,description rc.report.daily_tasks.labels:ID,Project,Pts,Urg,Description daily_tasks 2>/dev/null || true
 
     echo "-----------------------------------------------"
     echo "Quick Actions:"
