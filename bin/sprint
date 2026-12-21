@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 
+# --- SPRINT_BOOK_SHIM ---
+if [ "${1:-}" = "book" ]; then
+    shift
+    exec "$HOME/.dotfiles/bin/sprint-book" "$@"
+fi
+# ------------------------
+
 set -euo pipefail
+
+# Resolve repository root so TUI modules load even when invoked via symlink
+SPRINT_BIN_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+SPRINT_DOTFILES_DIR="$(cd "$(dirname "$SPRINT_BIN_PATH")/.." && pwd)"
 
 # Configuration
 TARGET_FILE="${HOME}/.sprint_target"
@@ -111,7 +122,7 @@ daily_ceremony() {
     scrum_count=$(task +scrum status:pending +READY count 2>/dev/null || echo 0)
     
     if [[ "$scrum_count" -gt 0 ]]; then
-        task +scrum status:pending +READY rc.report.daily_scrum.columns:id,description,due rc.report.daily_scrum.labels:ID,Ceremony,Due daily_scrum
+        task +scrum status:pending +READY rc.report.daily_scrum.columns:id,description,due rc.report.daily_scrum.labels:ID,Ceremony,Due daily_scrum 2>/dev/null
     else
         echo "No Scrum ceremonies scheduled for today."
     fi
@@ -149,7 +160,7 @@ review_ceremony() {
     echo "🎯 Velocity Done: ${velocity} pts (${completed_count} tasks completed)"
     echo "-----------------------------------------------"
     echo "Delivered User Stories & Tasks:"
-    task +sprint -routine status:completed end.after:"$week_start" rc.report.done.columns:id,end,project,description,points rc.report.done.labels:ID,Completed,Project,Description,Pts all 2>/dev/null || true
+    task +sprint -routine status:completed end.after:"$week_start" sprint_done 2>/dev/null || true
     echo "==============================================="
 }
 
@@ -224,36 +235,53 @@ add_task() {
     echo "✅ Task $1 committed to sprint."
 }
 
-# Manage task Markdown documentation
+# Manage task Markdown documentation (supports ID and UUID/short-UUID)
 task_doc() {
-    local task_id="${1:-}"
-    if [[ -z "$task_id" ]]; then
-        echo "Usage: sprint doc <task-id>"
-        exit 1
+    local input_id="${1:-}"
+    if [[ -z "$input_id" ]]; then
+        echo "❌ Usage: sprint doc <task-id-or-uuid>"
+        return 1
     fi
 
     local doc_dir="${HOME}/.task/.sprint_docs"
     mkdir -p "$doc_dir"
 
     # Fetch task details via JSON
-    local task_json
-    task_json=$(task "$task_id" export 2>/dev/null)
+    local task_json uuid desc project filepath editor_cmd
+    
+    # Taskwarrior resolves both ID and UUID prefixes automatically in export
+    task_json=$(task "$input_id" export 2>/dev/null)
+
+    # Check if task exists and is unique
     if [[ -z "$task_json" || "$task_json" == "[]" ]]; then
-        echo "❌ Task ${task_id} not found."
-        exit 1
+        echo "❌ Task '${input_id}' not found."
+        return 1
     fi
 
-    local uuid desc project filepath editor_cmd
+    # Ensure we only have one task
+    local count
+    count=$(echo "$task_json" | jq '. | length')
+    if [[ "$count" -gt 1 ]]; then
+        echo "⚠️ Multiple tasks found for '${input_id}'. Please be more specific."
+        return 1
+    fi
+
     uuid=$(echo "$task_json" | jq -r '.[0].uuid')
+    local short_uuid="${uuid:0:8}"
     desc=$(echo "$task_json" | jq -r '.[0].description')
     project=$(echo "$task_json" | jq -r '.[0].project // "General"')
-    filepath="${doc_dir}/${task_id}-${project}.md"
+    
+    # Sanitize project name for filename
+    local safe_project
+    safe_project=$(echo "$project" | sed 's/[^a-zA-Z0-9_-]/_/g')
+    
+    filepath="${doc_dir}/${short_uuid}-${safe_project}.md"
     editor_cmd="${EDITOR:-nvim}"
 
     # If document does not exist, create template
     if [[ ! -f "$filepath" ]]; then
         cat << EOF > "$filepath"
-# Task #${task_id}: ${desc}
+# Task: ${desc}
 
 - **Project:** ${project}
 - **UUID:** \`${uuid}\`
@@ -261,8 +289,13 @@ task_doc() {
 
 ---
 
-## 🎯 Objective & Specifications
+## 🎯 Objective & Description
+<!-- Describe the core goal of this task -->
+- ${desc}
 
+## ✅ Acceptance Criteria (Definition of Done)
+- [ ] Criteria 1: 
+- [ ] Criteria 2: 
 
 ## 📝 Implementation Notes & Logs
 
@@ -271,12 +304,45 @@ task_doc() {
 
 EOF
         # Link document path to task attribute
-        task "$task_id" modify doc:"$filepath" >/dev/null
+        task "$uuid" modify doc:"$filepath" >/dev/null
         echo "📄 Created documentation: $filepath"
     fi
 
     # Open with user preferred editor
     "$editor_cmd" "$filepath"
+}
+
+cmd_book() {
+    local title="$1"
+    local total_pages="$2"
+
+    if [[ -z "$title" || -z "$total_pages" ]]; then
+        echo "❌ Usage: sprint book <\"Book Title\"> <TotalPages>"
+        return 1
+    fi
+
+    local pages_per_day=$(( (total_pages + 29) / 30 ))
+    local today_date
+    today_date=$(date +"%Y-%m-%d")
+
+    echo "📖 Starting Book: '$title'"
+    echo "📊 Total: $total_pages pages | Pace: ~$pages_per_day pages/day"
+
+    # Add the recurring task with UDA fields
+    task add "Reading: $title (Page 0/$total_pages) (0-$pages_per_day)" \
+        project:Health \
+        +routine \
+        +reading \
+        +sprint \
+        recur:daily \
+        due:"$today_date 22:00" \
+        wait:due-14h \
+        book_title:"$title" \
+        current_page:0 \
+        total_pages:"$total_pages" \
+        points:0
+
+    echo "✅ Recurring habit created. It will wake up daily at 08:00 AM."
 }
 
 # Command Dispatcher
@@ -295,8 +361,10 @@ case "${1:-}" in
         ;;
     refine)
         refine_ceremony
-
         ;;
+    book)
+        cmd_book "$2" "$3" 
+      ;;
     doc)
         task_doc "${2:-}"
         ;;
@@ -306,20 +374,25 @@ case "${1:-}" in
     add)
         add_task "${2:-}"
         ;;
+    tui)
+        exec python3 "$SPRINT_DOTFILES_DIR/lib/sprint_tui/main.py"
+        ;;
     help|--help|-h)
         echo "SprintOS - Agile CLI Workflow"
         echo "Usage: sprint [command]"
         echo ""
         echo "Commands:"
-        echo "  sprint          Show weekly dashboard & health"
-        echo "  sprint daily    Daily scrum (routines + top priorities)"
-        echo "  sprint planning Sprint planning ceremony & backlog pool"
-        echo "  sprint refine   Backlog refinement (estimate unpointed tasks)"
-        echo "  sprint review   Sprint review & velocity completed since Saturday"
-        echo "  sprint retro    Sprint retrospective and markdown export"
-        echo "  sprint doc <id> Create/Open document for a task"
-        echo "  sprint add <id> Commit backlog task into active sprint"
-        echo "  sprint target <pts> Set weekly capacity target"
+        echo "  sprint                                   Show weekly dashboard & health"
+        echo "  sprint daily                             Daily scrum (routines + top priorities)"
+        echo "  sprint planning                          Sprint planning ceremony & backlog pool"
+        echo "  sprint refine                            Backlog refinement (estimate unpointed tasks)"
+        echo "  sprint review                            Sprint review & velocity completed since Saturday"
+        echo "  sprint retro                             Sprint retrospective and markdown export"
+        echo "  sprint book <book_title> <total_pages>   Book Tracking"
+        echo "  sprint doc <id>                          Create/Open document for a task"
+        echo "  sprint add <id>                          Commit backlog task into active sprint"
+        echo "  sprint target <pts>                      Set weekly capacity target"
+        echo "  sprint tui                               Open interactive windowed TUI for all sprint features"
         ;;
     *)
         show_dashboard
