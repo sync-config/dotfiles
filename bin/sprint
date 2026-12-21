@@ -9,6 +9,10 @@ fi
 
 set -euo pipefail
 
+# Resolve repository root so TUI modules load even when invoked via symlink
+SPRINT_BIN_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+SPRINT_DOTFILES_DIR="$(cd "$(dirname "$SPRINT_BIN_PATH")/.." && pwd)"
+
 # Configuration
 TARGET_FILE="${HOME}/.sprint_target"
 RETRO_FILE="${HOME}/.task/.sprint_retrospective.md"
@@ -370,6 +374,9 @@ case "${1:-}" in
     add)
         add_task "${2:-}"
         ;;
+    tui)
+        exec python3 "$SPRINT_DOTFILES_DIR/lib/sprint_tui/main.py"
+        ;;
     help|--help|-h)
         echo "SprintOS - Agile CLI Workflow"
         echo "Usage: sprint [command]"
@@ -385,6 +392,7 @@ case "${1:-}" in
         echo "  sprint doc <id>                          Create/Open document for a task"
         echo "  sprint add <id>                          Commit backlog task into active sprint"
         echo "  sprint target <pts>                      Set weekly capacity target"
+        echo "  sprint tui                               Open interactive windowed TUI for all sprint features"
         ;;
     *)
         show_dashboard
