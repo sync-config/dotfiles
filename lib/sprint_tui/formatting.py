@@ -1,3 +1,4 @@
+import datetime
 import textwrap
 
 from . import taskwarrior as tw
@@ -17,6 +18,25 @@ def task_project(task):
 
 def task_description(task):
     return (task.get("description") or "").strip()
+
+
+def human_date(value):
+    parsed = tw._parse_end_date(value)
+    if parsed is None:
+        text = str(value or "").strip()
+        return text[:10] if text else "-"
+    today = datetime.date.today()
+    if parsed == today:
+        label = "Today"
+    elif parsed == today + datetime.timedelta(days=1):
+        label = "Tomorrow"
+    elif parsed == today - datetime.timedelta(days=1):
+        label = "Yesterday"
+    else:
+        label = f"{parsed.strftime('%a, %b')} {parsed.day}"
+    if parsed.year != today.year:
+        label += f", {parsed.year}"
+    return label
 
 
 def clip(text, width):
