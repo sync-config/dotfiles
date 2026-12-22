@@ -1,6 +1,6 @@
 from .. import actions
 from .. import taskwarrior as tw
-from ..formatting import clip, compact_task_line, task_description
+from ..formatting import clip, compact_task_line, human_date, task_description
 from ..ui import Rect
 from ..widgets import SelectableList
 from .base import View
@@ -97,7 +97,7 @@ class DailyView(View):
             f"Scrum Ceremonies Today ({len(scrum.items)})",
             lambda task, _sel, width: clip(
                 f"#{tw.task_id(task)}  {task_description(task)}  due:"
-                f"{str(task.get('due', '-'))[:16]}",
+                f"{human_date(task.get('due'))}",
                 width,
             ),
             self.app,
@@ -113,7 +113,7 @@ class DailyView(View):
             f"Habits & Routines ({len(routines.items)})",
             lambda task, _sel, width: clip(
                 f"#{tw.task_id(task)} [{(task.get('project') or '-')[:10]}] "
-                f"{task_description(task)} due:{str(task.get('due', '-'))[:10]}",
+                f"{task_description(task)} due:{human_date(task.get('due'))}",
                 width,
             ),
             self.app,
