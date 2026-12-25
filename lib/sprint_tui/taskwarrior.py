@@ -34,6 +34,8 @@ from .taskwarrior_ops import (
     unpointed_tasks,
     pending_tasks,
     complete_task,
+    annotate_task,
+    delete_task,
     add_to_sprint,
     remove_from_sprint,
     defer_task,

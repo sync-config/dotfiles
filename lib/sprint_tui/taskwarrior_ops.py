@@ -122,6 +122,17 @@ def complete_task(task):
     return task_action(task_uuid(task), "done")
 
 
+def annotate_task(task, text):
+    annotation = (text or "").strip()
+    if not annotation:
+        return False, "Annotation reason is required."
+    return task_action(task_uuid(task), "annotate", annotation)
+
+
+def delete_task(task):
+    return task_action(task_uuid(task), "delete")
+
+
 def add_to_sprint(task):
     return task_action(task_uuid(task), "modify", "+sprint")
 
