@@ -79,6 +79,33 @@ def defer_task(app, view, task):
     return _after_action(app, view, ok, message, f"Deferred to tomorrow: {desc}")
 
 
+def annotate_and_delete_task(app, view, task):
+    desc = task_description(task)
+    task_id = tw.task_id(task)
+    reason = InputDialog(
+        app,
+        "Annotate & Delete Task",
+        f"Reason for #{task_id}: {clip(desc, 44)}",
+        validator=lambda text: None if text.strip() else "Enter a reason.",
+        hint="Enter: Save reason & delete | Esc: Cancel",
+    ).run()
+    if reason is None:
+        return False
+    ok, message = tw.annotate_task(task, reason)
+    if not ok:
+        app.set_status(message or "Could not add annotation.", error=True)
+        return False
+    ok, message = tw.delete_task(task)
+    if not ok:
+        view.refresh()
+        detail = message or "unknown error"
+        app.set_status(f"Annotation saved, but delete failed: {detail}", error=True)
+        return False
+    view.refresh()
+    app.set_status(f"Annotated and deleted: #{task_id} {desc}")
+    return True
+
+
 def set_priority_dialog(app, view, task):
     options = [
         ("High", "H"),
@@ -231,6 +258,7 @@ def open_task_actions(app, view, task):
                 ("Complete task", "complete"),
                 ("Open / create document", "doc"),
                 ("Defer to tomorrow", "defer"),
+                ("Annotate reason & delete", "annotate_delete"),
                 ("Set points...", "points"),
                 ("Set priority...", "priority"),
             ]
@@ -255,6 +283,8 @@ def open_task_actions(app, view, task):
         return True
     if choice == "defer":
         return defer_task(app, view, task)
+    if choice == "annotate_delete":
+        return annotate_and_delete_task(app, view, task)
     if choice == "points":
         return set_points_dialog(app, view, task)
     if choice == "priority":
